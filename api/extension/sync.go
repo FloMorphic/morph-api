@@ -227,14 +227,16 @@ func actionIcon(parent *models.ExtensionRecord, act models.PluginAction) models.
 }
 
 // formParameters converts the SDK's form descriptor — JSON documents carried as
-// *strings* — into the record's parsed schema/ui objects. A form that is absent
+// *strings* — into the record's parsed schema/ui objects and preserves its opaque
+// renderer descriptor. A form that is absent
 // or unparseable yields empty objects rather than an error: an action with no
 // parameters is perfectly normal, and one plugin's malformed form must not fail
 // the whole sync.
 func formParameters(form models.FormBuilder) models.FormParameters {
 	return models.FormParameters{
-		Schema: decodeFormDoc(form.Jsonschema),
-		UI:     decodeFormDoc(form.Jsonui),
+		Schema:   decodeFormDoc(form.Jsonschema),
+		UI:       decodeFormDoc(form.Jsonui),
+		Renderer: form.Renderer,
 	}
 }
 

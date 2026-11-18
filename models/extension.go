@@ -145,6 +145,7 @@ type FormBuilder struct {
 	SubmitTo   string `json:"submit_to"`
 	Jsonui     string `json:"jsonui"`
 	Jsonschema string `json:"jsonschema"`
+	Renderer   any    `json:"renderer,omitempty"`
 }
 
 // SyncResult reports what a sync did to a plugin's palette rows: Added counts
@@ -265,8 +266,9 @@ type Icon struct {
 }
 
 type FormParameters struct {
-	Schema map[string]any `json:"schema"`
-	UI     map[string]any `json:"ui"`
+	Schema   map[string]any `json:"schema"`
+	UI       map[string]any `json:"ui"`
+	Renderer any            `json:"renderer,omitempty"`
 }
 
 // AccessCredType selects how broad the minted plugin credential is: MultiPluginAccess

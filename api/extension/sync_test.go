@@ -107,6 +107,17 @@ func TestFormParametersToleratesGarbage(t *testing.T) {
 	}
 }
 
+func TestFormParametersPreservesRenderer(t *testing.T) {
+	got := formParameters(models.FormBuilder{Renderer: map[string]any{
+		"type": "remote",
+		"code": "export default function mount() {}",
+	}})
+	renderer, ok := got.Renderer.(map[string]any)
+	if !ok || renderer["type"] != "remote" || renderer["code"] == "" {
+		t.Fatalf("renderer was not preserved: %+v", got.Renderer)
+	}
+}
+
 // The point of the index: a re-sync of a plugin that still exposes the same
 // action must land on the row that action already has, so the id a saved
 // workflow stores keeps resolving.
