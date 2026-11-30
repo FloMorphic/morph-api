@@ -10,6 +10,7 @@ import (
 	designerControllers "github.com/FloMorphic/morph-api/api/designer"
 	extensionControllers "github.com/FloMorphic/morph-api/api/extension"
 	hitlControllers "github.com/FloMorphic/morph-api/api/hitl"
+	licenseControllers "github.com/FloMorphic/morph-api/api/license"
 	memoryControllers "github.com/FloMorphic/morph-api/api/memory"
 	processControllers "github.com/FloMorphic/morph-api/api/process"
 	promptControllers "github.com/FloMorphic/morph-api/api/prompt"
@@ -66,6 +67,7 @@ func RegisterAll(app fiber.Router, store repository.Store) {
 	hitlControllers.Register(app, store)
 	settingsControllers.Register(app, store)
 	resourceControllers.Register(app)
+	licenseControllers.Register(app)
 	processControllers.Register(app, store)
 	extensionControllers.Register(app, store)
 	triggerControllers.Register(app, store)
