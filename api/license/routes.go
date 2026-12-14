@@ -15,4 +15,7 @@ func Register(api fiber.Router) {
 	g := api.Group("/license")
 	g.Get("/gate", ctl.gate)
 	g.Get("/notice", ctl.notice)
+	// The licence id is not on the gate. It is the licenceId field of infra's
+	// GET /license/status response (lcStatus).
+	g.Get("/status", ctl.status)
 }

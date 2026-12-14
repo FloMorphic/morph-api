@@ -149,12 +149,14 @@ func credError(c fiber.Ctx, err error) error {
 // extension declared (upstream API keys, endpoints, …).
 //
 // The three reserved keys are emitted exactly once, so a declared extra never
-// duplicates them. A declared INFRA_URL overrides the address this API derived:
-// the operator knows the host their plugin can actually reach Infra on, which
-// this API often can't (compose-internal "infra:4222" vs. the published one).
-// PLUGIN_ID and INFRA_CRED stay authoritative — a backend-issued identity and a
-// freshly minted secret — so a declared value for either is ignored, never
-// allowed to clobber them.
+// duplicates them. INFRA_URL defaults to the published host:port from
+// infraNatsURL (EXTERNAL_NATS_INFRA_HOST and EXTERNAL_NATS_INFRA_PORT). A
+// declared INFRA_URL replaces that default — the row is what the operator
+// edited in the add-plugin dialog. PLUGIN_ID and INFRA_CRED stay authoritative,
+// so a declared value for either is ignored.
+//
+// install.go and install_ps.go both embed this string. A bash one-liner and a
+// PowerShell one-liner for the same plugin write the same .env.inflow.
 func pluginEnvFile(pluginID, cred string, extra []models.EnvVar) string {
 	infraURL := infraNatsURL()
 	for _, e := range extra {
@@ -179,13 +181,15 @@ func pluginEnvFile(pluginID, cred string, extra []models.EnvVar) string {
 	return b.String()
 }
 
-// infraNatsURL is the NATS endpoint written into a plugin's INFRA_URL. An
-// explicit PLUGIN_INFRA_URL always wins — the address this API reaches Infra on
-// (typically the compose-internal "infra:4222") is often not the one a plugin
-// running on someone's laptop can use. Otherwise it reports whatever the
-// connected runtime dialled, and falls back to the compose default when the
-// runtime is off.
+// infraNatsURL is the NATS endpoint written into a plugin's INFRA_URL when the
+// caller did not supply one. The install-time host publish wins: that is the
+// address a plugin outside inflow_net can dial. Otherwise it reports the
+// address this API's builtin nodes use, then whatever the connected runtime
+// dialled, then the compose default.
 func infraNatsURL() string {
+	if externalNatsConfigured() {
+		return publicPluginInfraURL()
+	}
 	if u := env.GetInfraNatsUrl(); u != "" {
 		return u
 	}
@@ -195,4 +199,59 @@ func infraNatsURL() string {
 		}
 	}
 	return "infra:4222"
+}
+
+// externalNatsConfigured reports whether the installer recorded a host publish
+// for NATS. Either half is enough: a port without a host still changes the
+// generated INFRA_URL off localhost:4222.
+func externalNatsConfigured() bool {
+	return env.GetExternalNatsInfraHost() != "" || env.GetExternalNatsInfraPort() != ""
+}
+
+// publicPluginInfraURL is the INFRA_URL written into a plugin dotenv when the
+// row did not set one. It is host:port with no scheme. With nothing recorded
+// it stays localhost:4222, which is what a plugin on this same machine dials
+// when NATS is published on the default port.
+func publicPluginInfraURL() string {
+	host := sanitizeInfraHost(env.GetExternalNatsInfraHost())
+	port := sanitizeInfraPort(env.GetExternalNatsInfraPort())
+	if host == "" && port == "" {
+		return "localhost:4222"
+	}
+	if host == "" {
+		host = "localhost"
+	}
+	if port == "" {
+		port = "4222"
+	}
+	return host + ":" + port
+}
+
+func sanitizeInfraHost(raw string) string {
+	h := strings.TrimSpace(raw)
+	if h == "" || strings.ContainsAny(h, " \t/\\") || strings.Contains(h, "://") || strings.Contains(h, ":") {
+		return ""
+	}
+	return h
+}
+
+func sanitizeInfraPort(raw string) string {
+	p := strings.TrimSpace(raw)
+	if p == "" {
+		return ""
+	}
+	n := 0
+	for _, c := range p {
+		if c < '0' || c > '9' {
+			return ""
+		}
+		n = n*10 + int(c-'0')
+		if n > 65535 {
+			return ""
+		}
+	}
+	if n < 1 {
+		return ""
+	}
+	return p
 }

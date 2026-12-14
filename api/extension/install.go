@@ -36,7 +36,10 @@ import (
 // Windows one (install_ps.go). The plugin is a process the user runs, not a
 // container we schedule, and `go build` / `npm start` are native on Windows, so
 // the Windows flavour is a real PowerShell pair rather than a hand-off into WSL.
-// The dotenv is identical either way: it is the whole of what the SDK needs.
+// The dotenv is the same string either way, built by pluginEnvFile. Its
+// INFRA_URL is the published NATS address (EXTERNAL_NATS_INFRA_HOST and
+// EXTERNAL_NATS_INFRA_PORT) unless the extension row already set one. The
+// container-side address (inflow-infra:4222) is not written into that file.
 
 // installEnv handles GET /extension/id/:id/env — the dotenv for a plugin the
 // user already has checked out (path 2 above).

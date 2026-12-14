@@ -82,14 +82,26 @@ func GetInfraApiUrl() string {
 	return getEnvVar("INFLOW_INFRA_API")
 }
 
-// GetInfraNatsUrl is the NATS endpoint handed to plugins in the generated
-// `INFRA_URL` (PLUGIN_INFRA_URL). It exists because the address this API reaches
-// Infra on is not always the address a plugin can: the API usually runs inside
-// the compose network ("infra:4222") while a user runs their plugin on a laptop
-// or another host, which needs the published one. Empty means "use whatever the
-// connected runtime reports" — see the extension controller's infraNatsURL.
+// GetInfraNatsUrl is the NATS address builtin nodes dial (PLUGIN_INFRA_URL),
+// usually the compose-internal "inflow-infra:4222". A plugin outside Docker
+// needs the published address instead — see GetExternalNatsInfraHost. Empty
+// means "use whatever the connected runtime reports".
 func GetInfraNatsUrl() string {
 	return strings.TrimSpace(getEnvVar("PLUGIN_INFRA_URL"))
+}
+
+// GetExternalNatsInfraHost is the address a plugin running outside Docker uses
+// to reach this machine (EXTERNAL_NATS_INFRA_HOST). install.sh detects it on
+// the host. Empty means the add-plugin dialog keeps localhost.
+func GetExternalNatsInfraHost() string {
+	return strings.TrimSpace(getEnvVarQuiet("EXTERNAL_NATS_INFRA_HOST"))
+}
+
+// GetExternalNatsInfraPort is the host port published for NATS
+// (EXTERNAL_NATS_INFRA_PORT). The container keeps listening on 4222. Empty
+// means "no install-time override"; the dialog then uses 4222.
+func GetExternalNatsInfraPort() string {
+	return strings.TrimSpace(getEnvVarQuiet("EXTERNAL_NATS_INFRA_PORT"))
 }
 
 // GetPublicApiUrl is the base URL callers reach this API on (PUBLIC_API_URL),

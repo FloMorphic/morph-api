@@ -23,7 +23,9 @@ import (
 //
 // These render the same four steps as the bash pair, in the same order, with the
 // same command surface (build/start/stop/restart/status/logs) — a plugin that
-// installs on Linux installs on Windows, and the UI can offer either.
+// installs on Linux installs on Windows, and the UI can offer either. The
+// dotenv argument is the string install.go already built with pluginEnvFile, so
+// INFRA_URL is the published NATS host:port in both scripts.
 //
 // Three Windows-specific things the bash version does not have to care about:
 //
