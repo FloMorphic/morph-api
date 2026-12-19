@@ -1,6 +1,7 @@
 package licenseControllers
 
 import (
+	"encoding/base64"
 	"fmt"
 	"net/http"
 	"strings"
@@ -15,6 +16,34 @@ import (
 )
 
 type controller struct{}
+
+type infraStatusPayload struct {
+	LicenceID    string `json:"licenceId"`
+	ClientID     string `json:"clientId"`
+	Registered   bool   `json:"registered"`
+	Cluster      string `json:"cluster"`
+	IssueURL     string `json:"issueUrl"`
+	RegisterPage string `json:"registerPage"`
+}
+
+type infraStatusEnvelope struct {
+	Data infraStatusPayload `json:"data"`
+}
+
+type registerKeyBody struct {
+	Key string `json:"key"`
+}
+
+type infraClaim struct {
+	ClientID  string `json:"cId"`
+	LicenceID string `json:"lcId"`
+	Name      string `json:"name"`
+	Version   string `json:"version"`
+	Sign      struct {
+		V string `json:"v"`
+		S string `json:"s"`
+	} `json:"sign"`
+}
 
 // gate handles GET /license/gate — whether infra is currently handing out
 // process engines. The SDK keeps this fresh from infra's HTTP resource list and
@@ -39,35 +68,87 @@ func (ctl *controller) notice(c fiber.Ctx) error {
 	return etc.OK(c, backend.LastLicenseNotice())
 }
 
-// status handles GET /license/status. It calls infra's lcStatus
-// (GET /license/status) and returns the licence id from that response. A 402
-// from infra still carries the id — an expired plan is exactly when the credit
-// page needs it — so that status is read rather than forwarded as a failure.
+// status handles GET /license/status. It forwards infra's lcStatus fields the
+// web app needs to build credit or registration links. An empty licenceId is a
+// normal case when auto-issue could not reach the license server.
 func (ctl *controller) status(c fiber.Ctx) error {
-	id, err := licenceIDFromInfra(c)
+	payload, err := infraStatus(c)
 	if err != nil {
 		return etc.Fail(c, fiber.StatusBadGateway, err.Error())
 	}
-	if id == "" {
-		return etc.Fail(c, fiber.StatusNotFound, "infra status did not include a licence id")
+	return etc.OK(c, payload)
+}
+
+// register accepts a base64 licence key from the public OAuth flow and claims it
+// on infra (POST /license/register).
+func (ctl *controller) register(c fiber.Ctx) error {
+	body := registerKeyBody{}
+	if err := c.Bind().Body(&body); err != nil {
+		return etc.Fail(c, fiber.StatusBadRequest, "invalid body")
 	}
-	return etc.OK(c, fiber.Map{"licenceId": id})
-}
+	key := strings.TrimSpace(body.Key)
+	if key == "" {
+		return etc.Fail(c, fiber.StatusBadRequest, "licence key is required")
+	}
+	raw, err := base64.RawStdEncoding.DecodeString(key)
+	if err != nil {
+		return etc.Fail(c, fiber.StatusBadRequest, "licence key is not valid base64")
+	}
+	claim := infraClaim{}
+	if err := sonic.Unmarshal(raw, &claim); err != nil {
+		return etc.Fail(c, fiber.StatusBadRequest, "licence key does not contain a valid claim")
+	}
+	if strings.TrimSpace(claim.ClientID) == "" || strings.TrimSpace(claim.LicenceID) == "" {
+		return etc.Fail(c, fiber.StatusBadRequest, "licence key is missing client or licence id")
+	}
 
-type infraStatusEnvelope struct {
-	Data struct {
-		LicenceID string `json:"licenceId"`
-	} `json:"data"`
-}
-
-func licenceIDFromInfra(c fiber.Ctx) (string, error) {
 	base := strings.TrimRight(strings.TrimSpace(env.GetInfraApiUrl()), "/")
 	if base == "" {
-		return "", fmt.Errorf("infra api url is not configured")
+		return etc.Fail(c, fiber.StatusServiceUnavailable, "infra api url is not configured")
 	}
 	backend := fuse.GetInflowBackend()
 	if backend == nil {
-		return "", fmt.Errorf("inflow runtime is not connected")
+		return etc.Fail(c, fiber.StatusServiceUnavailable, "inflow runtime is not connected")
+	}
+	resp, err := fusionetc.SendHttpPost(
+		c.Context(),
+		map[string]string{"Authorization": backend.GetBearerToken()},
+		base+"/license/register",
+		claim,
+	)
+	if err != nil {
+		return etc.Fail(c, fiber.StatusBadGateway, fmt.Sprintf("infra register: %v", err))
+	}
+	if resp.Status() != http.StatusOK {
+		msg := string(resp.Body())
+		if len(msg) > 240 {
+			msg = msg[:240]
+		}
+		return etc.Fail(c, fiber.StatusBadRequest, fmt.Sprintf("infra register returned %d: %s", resp.Status(), msg))
+	}
+	var envelope struct {
+		Data struct {
+			ClientID  string `json:"clientId"`
+			LicenceID string `json:"licenceId"`
+		} `json:"data"`
+	}
+	if err := sonic.Unmarshal(resp.Body(), &envelope); err != nil {
+		return etc.Fail(c, fiber.StatusBadGateway, "could not read infra register response")
+	}
+	return etc.OK(c, fiber.Map{
+		"clientId":  strings.TrimSpace(envelope.Data.ClientID),
+		"licenceId": strings.TrimSpace(envelope.Data.LicenceID),
+	})
+}
+
+func infraStatus(c fiber.Ctx) (infraStatusPayload, error) {
+	base := strings.TrimRight(strings.TrimSpace(env.GetInfraApiUrl()), "/")
+	if base == "" {
+		return infraStatusPayload{}, fmt.Errorf("infra api url is not configured")
+	}
+	backend := fuse.GetInflowBackend()
+	if backend == nil {
+		return infraStatusPayload{}, fmt.Errorf("inflow runtime is not connected")
 	}
 	resp, err := fusionetc.SendHttpGetRaw(
 		c.Context(),
@@ -76,14 +157,19 @@ func licenceIDFromInfra(c fiber.Ctx) (string, error) {
 		5*time.Second,
 	)
 	if err != nil {
-		return "", fmt.Errorf("infra status: %w", err)
+		return infraStatusPayload{}, fmt.Errorf("infra status: %w", err)
 	}
 	if resp.Status() != http.StatusOK && resp.Status() != http.StatusPaymentRequired {
-		return "", fmt.Errorf("infra status returned %d", resp.Status())
+		return infraStatusPayload{}, fmt.Errorf("infra status returned %d", resp.Status())
 	}
 	var out infraStatusEnvelope
 	if err := sonic.Unmarshal(resp.Body(), &out); err != nil {
-		return "", fmt.Errorf("infra status: %w", err)
+		return infraStatusPayload{}, fmt.Errorf("infra status: %w", err)
 	}
-	return strings.TrimSpace(out.Data.LicenceID), nil
+	out.Data.LicenceID = strings.TrimSpace(out.Data.LicenceID)
+	out.Data.ClientID = strings.TrimSpace(out.Data.ClientID)
+	out.Data.Cluster = strings.TrimSpace(out.Data.Cluster)
+	out.Data.IssueURL = strings.TrimSpace(out.Data.IssueURL)
+	out.Data.RegisterPage = strings.TrimSpace(out.Data.RegisterPage)
+	return out.Data, nil
 }

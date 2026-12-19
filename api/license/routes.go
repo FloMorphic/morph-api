@@ -18,4 +18,5 @@ func Register(api fiber.Router) {
 	// The licence id is not on the gate. It is the licenceId field of infra's
 	// GET /license/status response (lcStatus).
 	g.Get("/status", ctl.status)
+	g.Post("/register", ctl.register)
 }
